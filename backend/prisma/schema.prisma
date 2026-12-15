@@ -1,0 +1,197 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SystemRole {
+  ADMIN
+  CHEF_PROJET
+  MEMBRE
+  COMMANDITAIRE
+}
+
+enum PhaseState {
+  A_FAIRE
+  EN_COURS
+  TERMINE
+}
+
+enum TaskState {
+  A_FAIRE
+  EN_COURS
+  TERMINE
+  BLOQUEE
+}
+
+enum Priority {
+  BASSE
+  NORMALE
+  HAUTE
+  CRITIQUE
+}
+
+enum PhaseType {
+  IDEE
+  CONCEPTION
+  REALISATION
+}
+
+enum SprintState {
+  PLANIFIE
+  EN_COURS
+  TERMINE
+}
+
+model Processus {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  members   Membre[]
+  projects  Projet[]
+}
+
+model Membre {
+  id          String   @id @default(uuid())
+  name        String
+  email       String   @unique
+  role        SystemRole
+  processusId String
+  processus   Processus @relation(fields: [processusId], references: [id], onDelete: Cascade)
+  account     Compte?
+  assignedTasks Tache[] @relation("TaskAssignee")
+  managedProjects Projet[] @relation("ProjectManager")
+  createdAt   DateTime @default(now())
+  @@unique([name, processusId])
+}
+
+model Compte {
+  id             String @id @default(uuid())
+  membreId       String @unique
+  email          String @unique
+  passwordHash   String
+  active         Boolean @default(true)
+  membre         Membre @relation(fields: [membreId], references: [id], onDelete: Cascade)
+  failedAttempts Int @default(0)
+  lockedUntil    DateTime?
+  createdAt      DateTime @default(now())
+}
+
+model Projet {
+  id             String @id @default(uuid())
+  name           String
+  description    String @default("")
+  budget         Decimal @default(0) @db.Decimal(14,2)
+  archived       Boolean @default(false)
+  responsableId  String
+  processusId    String
+  processus      Processus @relation(fields: [processusId], references: [id], onDelete: Cascade)
+  responsable    Membre @relation("ProjectManager", fields: [responsableId], references: [id])
+  phases         Phase[]
+  sprints        Sprint[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Phase {
+  id        String @id @default(uuid())
+  name      String
+  type      PhaseType
+  ordre     Int
+  etat      PhaseState @default(A_FAIRE)
+  projetId  String
+  projet    Projet @relation(fields: [projetId], references: [id], onDelete: Cascade)
+  idee      Idee?
+  conception Conception?
+  realisation Realisation?
+  taches    Tache[]
+  livrables Livrable[]
+  @@unique([projetId, ordre])
+}
+
+model Idee {
+  id             String @id
+  problematique  String @default("")
+  objectifs      String @default("")
+  phase          Phase @relation(fields: [id], references: [id], onDelete: Cascade)
+}
+model Conception {
+  id          String @id
+  architecture String @default("")
+  phase       Phase @relation(fields: [id], references: [id], onDelete: Cascade)
+}
+model Realisation {
+  id          String @id
+  versionCible String @default("")
+  phase       Phase @relation(fields: [id], references: [id], onDelete: Cascade)
+}
+
+model Tache {
+  id          String @id @default(uuid())
+  name        String
+  description String @default("")
+  charge      Float
+  etat        TaskState @default(A_FAIRE)
+  priorite    Priority @default(NORMALE)
+  phaseId     String
+  phase       Phase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  assigneAId  String?
+  assigneA    Membre? @relation("TaskAssignee", fields: [assigneAId], references: [id], onDelete: SetNull)
+  dependances TacheDependance[] @relation("TaskDependencies")
+  dependDe    TacheDependance[] @relation("TaskDependents")
+  histories   TaskHistory[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  sprintId    String?
+  sprint      Sprint? @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  @@index([sprintId])
+}
+
+model Sprint {
+  id        String     @id @default(uuid())
+  name      String
+  goal      String     @default("")
+  startsAt  DateTime
+  endsAt    DateTime
+  etat      SprintState @default(PLANIFIE)
+  projetId  String
+  projet    Projet     @relation(fields: [projetId], references: [id], onDelete: Cascade)
+  taches    Tache[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  @@index([projetId, etat])
+}
+
+model TacheDependance {
+  tacheId    String
+  dependDeId String
+  tache      Tache @relation("TaskDependencies", fields: [tacheId], references: [id], onDelete: Cascade)
+  dependDe   Tache @relation("TaskDependents", fields: [dependDeId], references: [id], onDelete: Cascade)
+  @@id([tacheId, dependDeId])
+}
+
+model Livrable {
+  id         String @id @default(uuid())
+  name       String
+  format     String
+  mimeType   String
+  size       Int
+  cheminFichier String
+  phaseId    String
+  phase      Phase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  uploadedBy String
+  createdAt  DateTime @default(now())
+}
+
+model TaskHistory {
+  id        String @id @default(uuid())
+  taskId    String
+  task      Tache @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  oldState  TaskState
+  newState  TaskState
+  createdAt DateTime @default(now())
+}
